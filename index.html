@@ -3,13 +3,20 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Tic-Tac-Toe</title>
+<title>Pi Tic-Tac-Toe Multiplayer</title>
+
+<!-- CSP for Pi Sandbox iframe embedding -->
+<meta http-equiv="Content-Security-Policy" content="
+  default-src 'self';
+  script-src 'self' https://www.gstatic.com https://cdn.minepi.com https://www.firebase.com;
+  frame-ancestors 'self' https://*.pinet.com https://*.minepi.com;
+  connect-src 'self' https://socialchain.app https://*.firebaseio.com https://*.minepi.com;
+  style-src 'self' 'unsafe-inline';
+  img-src 'self' data:;
+">
+
 <style>
-  * {
-    box-sizing: border-box;
-    margin: 0;
-    padding: 0;
-  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
 
   body {
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
@@ -20,25 +27,185 @@
     align-items: center;
     justify-content: center;
     min-height: 100vh;
-    padding: 16px;
+    padding: 12px;
     touch-action: manipulation;
   }
 
   h1 {
-    font-size: 1.75rem;
+    font-size: 1.5rem;
     margin-bottom: 8px;
     font-weight: 700;
     letter-spacing: -0.5px;
     text-align: center;
   }
 
-  .status {
-    margin-bottom: 24px;
-    font-size: 1.125rem;
+  /* ---------- Auth Screen ---------- */
+  #authScreen {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    width: 100%;
+    max-width: 340px;
+  }
+
+  .pi-login-btn {
+    width: 100%;
+    max-width: 300px;
+    background: #2563eb;
+    color: #ffffff;
+    border: none;
+    border-radius: 10px;
+    padding: 14px 20px;
+    font-size: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+  }
+
+  .pi-login-btn:active { background: #1d4ed8; transform: scale(0.98); }
+
+  .pi-login-btn .pi-icon {
+    width: 20px; height: 20px;
+    background: radial-gradient(circle at 30% 30%, #ffffff, #000000);
+    border-radius: 50%;
+  }
+
+  .auth-note {
+    font-size: 0.85rem;
+    color: #94a3b8;
+    text-align: center;
+    line-height: 1.4;
+  }
+
+  /* ---------- Lobby Screen ---------- */
+  #lobbyScreen { display: none; flex-direction: column; gap: 16px; width: 100%; max-width: 340px; }
+
+  .section-title {
+    font-size: 1.1rem;
     font-weight: 600;
     color: #cbd5e1;
-    min-height: 1.5rem;
+    margin-bottom: 8px;
+  }
+
+  .btn-row {
+    display: flex;
+    gap: 10px;
+  }
+
+  button {
+    flex: 1;
+    background: #3b82f6;
+    color: #ffffff;
+    border: none;
+    border-radius: 10px;
+    padding: 12px 16px;
+    font-size: 0.95rem;
+    font-weight: 600;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button:active { background: #2563eb; transform: scale(0.98); }
+
+  button.secondary { background: #334155; }
+  button.secondary:active { background: #475569; }
+  button.outline { background: transparent; border: 2px solid #3b82f6; color: #3b82f6; }
+  button.outline:active { background: rgba(59,130,246,0.1); }
+
+  .room-card {
+    background: #1e293b;
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 10px;
+    border: 1px solid #334155;
+  }
+
+  .room-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+  }
+
+  .room-id {
+    font-family: monospace;
+    font-weight: 700;
+    color: #38bdf8;
+    font-size: 1.1rem;
+  }
+
+  .room-status {
+    font-size: 0.8rem;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: #064e3b;
+    color: #86efac;
+  }
+
+  .room-status.waiting { background: #451a03; color: #fdba74; }
+
+  .room-players {
+    font-size: 0.85rem;
+    color: #94a3b8;
+    margin-bottom: 12px;
+  }
+
+  .invite-link {
+    background: #0f172a;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 10px;
+    font-size: 0.8rem;
+    font-family: monospace;
+    color: #38bdf8;
+    word-break: break-all;
+    margin-bottom: 8px;
+  }
+
+  .copy-hint {
+    font-size: 0.75rem;
+    color: #64748b;
     text-align: center;
+  }
+
+  /* ---------- Game Screen ---------- */
+  #gameScreen { display: none; flex-direction: column; gap: 16px; width: 100%; max-width: 340px; }
+
+  .game-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 4px;
+  }
+
+  .player-info {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .player-badge {
+    padding: 4px 10px;
+    border-radius: 20px;
+    font-size: 0.8rem;
+    font-weight: 600;
+  }
+
+  .player-x { background: rgba(56,189,248,0.15); color: #38bdf8; border: 1px solid rgba(56,189,248,0.3); }
+  .player-o { background: rgba(251,113,133,0.15); color: #fb7185; border: 1px solid rgba(251,113,133,0.3); }
+  .player-active { border-color: #ffffff; color: #ffffff; }
+
+  .turn-indicator {
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: #cbd5e1;
   }
 
   .board {
@@ -46,9 +213,9 @@
     grid-template-columns: repeat(3, 1fr);
     gap: 8px;
     width: 100%;
-    max-width: 320px;
+    max-width: 280px;
     aspect-ratio: 1;
-    margin-bottom: 24px;
+    margin: 0 auto 16px auto;
   }
 
   .cell {
@@ -66,201 +233,487 @@
     -webkit-tap-highlight-color: transparent;
   }
 
-  .cell:active {
-    background: #334155;
-    transform: scale(0.96);
-  }
-
+  .cell:active { background: #334155; transform: scale(0.96); }
   .cell.x { color: #38bdf8; }
   .cell.o { color: #fb7185; }
-
   .cell.winning {
     background: #064e3b !important;
     color: #86efac !important;
-    box-shadow: 0 0 16px rgba(34, 197, 94, 0.4);
+    box-shadow: 0 0 16px rgba(34,197,94,0.4);
   }
 
-  .controls {
+  .game-controls {
     display: flex;
-    gap: 12px;
-    width: 100%;
-    max-width: 320px;
+    gap: 10px;
     justify-content: center;
   }
 
-  button {
-    flex: 1;
-    background: #3b82f6;
-    color: #ffffff;
-    border: none;
-    border-radius: 10px;
-    padding: 12px 16px;
+  .game-status {
     font-size: 1rem;
     font-weight: 600;
-    cursor: pointer;
-    touch-action: manipulation;
-    -webkit-tap-highlight-color: transparent;
-  }
-
-  button:active {
-    background: #2563eb;
-    transform: scale(0.98);
-  }
-
-  button.secondary {
-    background: #334155;
-  }
-
-  button.secondary:active {
-    background: #475569;
-  }
-
-  .score {
-    margin-top: 16px;
-    font-size: 0.95rem;
-    color: #94a3b8;
+    color: #cbd5e1;
+    min-height: 1.4rem;
     text-align: center;
   }
+
+  /* ---------- Toast ---------- */
+  #toast {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%) translateY(100px);
+    background: #334155;
+    color: #f8fafc;
+    padding: 10px 16px;
+    border-radius: 8px;
+    font-size: 0.9rem;
+    opacity: 0;
+    transition: opacity 0.3s, transform 0.3s;
+    pointer-events: none;
+    z-index: 100;
+  }
+
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  .pi-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.75rem;
+    padding: 2px 8px;
+    border-radius: 10px;
+    background: #1e293b;
+    border: 1px solid #334155;
+    margin-left: 6px;
+  }
+
+  .pi-badge.connected { border-color: #22c55e; color: #86efac; }
+  .pi-badge.disconnected { border-color: #ef4444; color: #fca5a5; }
+
+  .pi-icon-mini { width: 12px; height: 12px; border-radius: 50%; background: #fff; }
 </style>
 </head>
 <body>
-  <h1>Tic-Tac-Toe</h1>
-  <div class="status" id="status">Player X's turn</div>
 
-  <div class="board" id="board">
-    <button class="cell" data-index="0"></button>
-    <button class="cell" data-index="1"></button>
-    <button class="cell" data-index="2"></button>
-    <button class="cell" data-index="3"></button>
-    <button class="cell" data-index="4"></button>
-    <button class="cell" data-index="5"></button>
-    <button class="cell" data-index="6"></button>
-    <button class="cell" data-index="7"></button>
-    <button class="cell" data-index="8"></button>
+  <!-- ============ AUTH SCREEN ============ -->
+  <div id="authScreen">
+    <h1>Pi Tic-Tac-Toe</h1>
+    <button class="pi-login-btn" id="piLoginBtn">
+      <span class="pi-icon"></span>
+      Sign in with Pi
+    </button>
+    <div class="auth-note">
+      Sign in with Pi Network to create and join multiplayer rooms.
+      <br>App ID will be configured after Pi Developer registration.
+    </div>
   </div>
 
-  <div class="controls">
-    <button class="secondary" id="resetBtn">Reset</button>
-    <button id="newGameBtn">New Game</button>
+  <!-- ============ LOBBY SCREEN ============ -->
+  <div id="lobbyScreen">
+    <h1>Pi Tic-Tac-Toe</h1>
+    <div class="player-info">
+      <span id="lobbyPlayerName">Player</span>
+      <span id="piStatusBadge" class="pi-badge disconnected">
+        <span class="pi-icon-mini"></span>Pi: not connected
+      </span>
+    </div>
+
+    <div class="section-title">Create Room</div>
+    <button id="createRoomBtn">Create Room</button>
+
+    <div class="section-title">Join Room</div>
+    <div style="display:flex; gap:8px; margin-bottom:10px;">
+      <input type="text" id="joinRoomInput" placeholder="Room ID" maxlength="8" style="flex:1;padding:12px;border-radius:10px;border:1px solid #334155;background:#0f172a;color:#fff;font-family:monospace;">
+      <button id="joinRoomBtn">Join</button>
+    </div>
+
+    <div class="section-title">Active Rooms</div>
+    <div id="roomList"></div>
+
+    <button class="outline" id="logoutBtn">Sign Out</button>
   </div>
 
-  <div class="score" id="score">X: 0 &nbsp;|&nbsp; O: 0 &nbsp;|&nbsp; Draws: 0</div>
+  <!-- ============ GAME SCREEN ============ -->
+  <div id="gameScreen">
+    <div class="game-header">
+      <div class="player-info">
+        <span id="gameRoomId" class="player-badge player-x">Room: --</span>
+        <span id="gameMySymbol" class="player-badge player-x">You: X</span>
+      </div>
+      <span class="turn-indicator" id="gameTurn">Waiting...</span>
+    </div>
 
-<script>
-  const boardEl = document.getElementById('board');
-  const statusEl = document.getElementById('status');
-  const scoreEl = document.getElementById('score');
-  const resetBtn = document.getElementById('resetBtn');
-  const newGameBtn = document.getElementById('newGameBtn');
+    <div class="game-status" id="gameStatus">Connecting...</div>
 
-  const WINNING_LINES = [
-    [0, 1, 2], [3, 4, 5], [6, 7, 8],
-    [0, 3, 6], [1, 4, 7], [2, 5, 8],
-    [0, 4, 8], [2, 4, 6]
-  ];
+    <div class="board" id="board">
+      <button class="cell" data-index="0"></button>
+      <button class="cell" data-index="1"></button>
+      <button class="cell" data-index="2"></button>
+      <button class="cell" data-index="3"></button>
+      <button class="cell" data-index="4"></button>
+      <button class="cell" data-index="5"></button>
+      <button class="cell" data-index="6"></button>
+      <button class="cell" data-index="7"></button>
+      <button class="cell" data-index="8"></button>
+    </div>
 
-  let board = Array(9).fill(null);
-  let currentPlayer = 'X';
-  let gameActive = true;
-  let scores = { X: 0, O: 0, Draw: 0 };
+    <div class="invite-link" id="inviteLink">https://YOUR_APP.pinet.com/?room=--</div>
+    <div class="copy-hint" id="inviteHint">Tap to copy invite link • Share via Pi Browser</div>
 
-  function init() {
-    board.fill(null);
-    gameActive = true;
-    currentPlayer = 'X';
-    statusEl.textContent = "Player X's turn";
-    statusEl.className = 'status';
-    renderBoard();
-  }
+    <div class="game-controls">
+      <button class="secondary" id="leaveRoomBtn">Leave Room</button>
+      <button id="rematchBtn">Rematch</button>
+    </div>
+  </div>
 
-  function renderBoard() {
-    boardEl.innerHTML = '';
-    board.forEach((cell, index) => {
-      const btn = document.createElement('button');
-      btn.className = 'cell' + (cell ? ' ' + cell.toLowerCase() : '');
-      btn.dataset.index = index;
-      btn.textContent = cell;
-      if (cell === 'X') btn.classList.add('x');
-      if (cell === 'O') btn.classList.add('o');
-      btn.addEventListener('click', () => handleCellClick(index));
-      boardEl.appendChild(btn);
-    });
-  }
+  <div id="toast"></div>
 
-  function handleCellClick(index) {
-    if (!gameActive || board[index]) return;
+  <!-- Firebase SDK -->
+  <script type="module">
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js';
+    import { getDatabase, ref, onValue, set, onDisconnect, push, remove, onChildAdded, onChildRemoved, get, child } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js';
 
-    board[index] = currentPlayer;
-    renderBoard();
+    // ============ CONFIGURATION ============
+    // TODO: Replace with your Firebase project config from Firebase Console
+    const firebaseConfig = {
+      apiKey: "YOUR_FIREBASE_API_KEY",
+      authDomain: "YOUR_PROJECT.firebaseapp.com",
+      databaseURL: "https://YOUR_PROJECT-default-rtdb.firebaseio.com",
+      projectId: "YOUR_PROJECT",
+      storageBucket: "YOUR_PROJECT.appspot.com",
+      messagingSenderId: "",
+      appId: ""
+    };
 
-    const winner = checkWinner();
-    if (winner) {
-      gameActive = false;
-      if (winner === 'Draw') {
-        statusEl.textContent = "It's a draw!";
-        statusEl.className = 'status';
-        scores.Draw++;
-      } else {
-        statusEl.textContent = `Player ${winner} wins!`;
-        statusEl.className = 'status';
-        scores[winner]++;
-        highlightWinningCells();
+    // TODO: Replace with your Pi App ID after registering on Pi Developers
+    const PI_APP_ID = "YOUR_PI_APP_ID";
+    const PI_SDK_URL = "https://cdn.minepi.com/sdk/pi.js";
+
+    // ============ STATE ============
+    let app = null;
+    let db = null;
+    let currentUser = null;        // { username, piId }
+    let currentRoomId = null;
+    let mySymbol = null;           // 'X' or 'O'
+    let roomRef = null;
+    let roomListener = null;
+    let playersRef = null;
+    let movesRef = null;
+    let myMoveRef = null;
+
+    const boardEl = document.getElementById('board');
+    const statusEl = document.getElementById('gameStatus');
+    const turnEl = document.getElementById('gameTurn');
+    const roomIdEl = document.getElementById('gameRoomId');
+    const mySymbolEl = document.getElementById('gameMySymbol');
+    const inviteLinkEl = document.getElementById('inviteLink');
+    const inviteHintEl = document.getElementById('inviteHint');
+
+    const authScreen = document.getElementById('authScreen');
+    const lobbyScreen = document.getElementById('lobbyScreen');
+    const gameScreen = document.getElementById('gameScreen');
+
+    const piLoginBtn = document.getElementById('piLoginBtn');
+    const createRoomBtn = document.getElementById('createRoomBtn');
+    const joinRoomBtn = document.getElementById('joinRoomBtn');
+    const joinRoomInput = document.getElementById('joinRoomInput');
+    const roomListEl = document.getElementById('roomList');
+    const logoutBtn = document.getElementById('logoutBtn');
+    const leaveRoomBtn = document.getElementById('leaveRoomBtn');
+    const rematchBtn = document.getElementById('rematchBtn');
+
+    const lobbyPlayerName = document.getElementById('lobbyPlayerName');
+    const piStatusBadge = document.getElementById('piStatusBadge');
+
+    // ============ UTILITIES ============
+    function toast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      setTimeout(() => t.classList.remove('show'), 2500);
+    }
+
+    function generateRoomId() {
+      return Math.random().toString(36).substring(2, 8).toUpperCase();
+    }
+
+    function getPinetLink(roomId) {
+      // TODO: Replace YOUR_APP with your actual .pinet.com subdomain from Pi Network
+      return `https://YOUR_APP.pinet.com/?room=${roomId}`;
+    }
+
+    function show(screen) {
+      authScreen.style.display = 'none';
+      lobbyScreen.style.display = 'none';
+      gameScreen.style.display = 'none';
+      screen.style.display = 'flex';
+    }
+
+    // ============ FIREBASE INIT ============
+    function initFirebase() {
+      if (firebaseConfig.apiKey === "YOUR_FIREBASE_API_KEY") {
+        toast("Firebase config not set. Add your config in the script.");
+        return false;
       }
-      updateScore();
-      return;
+      app = initializeApp(firebaseConfig);
+      db = getDatabase(app);
+      return true;
     }
 
-    currentPlayer = currentPlayer === 'X' ? 'O' : 'X';
-    statusEl.textContent = `Player ${currentPlayer}'s turn`;
-  }
+    // ============ PI SIGN-IN ============
+    async function loadPiSDK() {
+      return new Promise((resolve, reject) => {
+        if (window.Pi) { resolve(window.Pi); return; }
+        const script = document.createElement('script');
+        script.src = PI_SDK_URL;
+        script.onload = () => resolve(window.Pi);
+        script.onerror = () => reject(new Error('Failed to load Pi SDK'));
+        document.head.appendChild(script);
+      });
+    }
 
-  function checkWinner() {
-    for (const line of WINNING_LINES) {
-      const [a, b, c] = line;
-      if (board[a] && board[a] === board[b] && board[a] === board[c]) {
-        board.winningLine = line;
-        return board[a];
+    async function handlePiLogin() {
+      if (PI_APP_ID === "YOUR_PI_APP_ID") {
+        toast("Pi App ID not configured. Register your app on Pi Developers first.");
+        return;
+      }
+
+      try {
+        const Pi = await loadPiSDK();
+        // Pi SDK initialization - check Pi Developers docs for exact API
+        await Pi.init({ appId: PI_APP_ID });
+        const auth = await Pi.login();
+
+        currentUser = {
+          username: auth.username || `Player_${Math.floor(Math.random()*1000)}`,
+          piId: auth.pi_id || auth.sub || 'unknown',
+          accessToken: auth.access_token
+        };
+
+        lobbyPlayerName.textContent = currentUser.username;
+        piStatusBadge.className = 'pi-badge connected';
+        piStatusBadge.innerHTML = '<span class="pi-icon-mini"></span>Pi: connected';
+
+        if (!initFirebase()) return;
+        show(lobbyScreen);
+        loadRooms();
+      } catch (err) {
+        console.error('Pi login failed:', err);
+        toast('Pi sign-in failed: ' + err.message);
       }
     }
-    if (!board.includes(null)) {
-      return 'Draw';
-    }
-    return null;
-  }
 
-  function highlightWinningCells() {
-    if (!board.winningLine) return;
-    const cells = boardEl.querySelectorAll('.cell');
-    board.winningLine.forEach(index => {
-      cells[index].classList.add('winning');
+    // ============ ROOMS ============
+    async function loadRooms() {
+      const roomsRef = ref(db, 'rooms');
+      onValue(roomsRef, (snapshot) => {
+        roomListEl.innerHTML = '';
+        const rooms = snapshot.val() || {};
+        Object.entries(rooms).forEach(([roomId, room]) => {
+          const card = document.createElement('div');
+          card.className = 'room-card';
+          const playerCount = Object.keys(room.players || {}).length;
+          const isFull = playerCount >= 2;
+          card.innerHTML = `
+            <div class="room-header">
+              <span class="room-id">${roomId}</span>
+              <span class="room-status ${isFull ? 'full' : 'waiting'}">${isFull ? 'Full' : 'Waiting'}</span>
+            </div>
+            <div class="room-players">${playerCount}/2 players</div>
+            ${!isFull
+              ? `<button class="outline" onclick="joinRoom('${roomId}')">Join</button>`
+              : `<button disabled style="opacity:0.5;">Full</button>`
+            }
+          `;
+          roomListEl.appendChild(card);
+        });
+      });
+    }
+
+    async function createRoom() {
+      if (!db) return;
+      const roomId = generateRoomId();
+      const roomData = {
+        createdBy: currentUser.username,
+        createdAt: Date.now(),
+        players: { [currentUser.username]: { symbol: 'X', piId: currentUser.piId, joinedAt: Date.now() } },
+        status: 'waiting',
+        moves: {},
+        winner: null,
+        currentTurn: 'X'
+      };
+
+      await set(ref(db, 'rooms/' + roomId), roomData);
+      await enterRoom(roomId, 'X');
+    }
+
+    async function joinRoom(roomId) {
+      if (!db) return;
+      const roomSnap = await get(child(ref(db), 'rooms/' + roomId));
+      if (!roomSnap.exists()) { toast("Room not found"); return; }
+      const room = roomSnap.val();
+      const playerCount = Object.keys(room.players || {}).length;
+      if (playerCount >= 2) { toast("Room is full"); return; }
+
+      const symbol = playerCount === 0 ? 'X' : 'O';
+      await enterRoom(roomId, symbol);
+    }
+
+    async function enterRoom(roomId, symbol) {
+      currentRoomId = roomId;
+      mySymbol = symbol;
+
+      roomIdEl.textContent = `Room: ${roomId}`;
+      mySymbolEl.textContent = `You: ${symbol}`;
+      mySymbolEl.className = `player-badge player-${symbol.toLowerCase()} ${symbol === 'X' ? 'player-active' : ''}`;
+
+      roomRef = ref(db, 'rooms/' + roomId);
+      playersRef = ref(db, 'rooms/' + roomId + '/players');
+      movesRef = ref(db, 'rooms/' + roomId + '/moves');
+
+      // Listen for room state changes
+      roomListener = onValue(roomRef, (snapshot) => {
+        const data = snapshot.val();
+        if (!data) return;
+
+        // Update players
+        const players = data.players || {};
+        renderPlayers(players);
+
+        // Update game status
+        if (data.winner) {
+          statusEl.textContent = data.winner === 'Draw' ? "It's a draw!" : `Player ${data.winner} wins!`;
+          turnEl.textContent = "";
+        } else if (Object.keys(players).length < 2) {
+          statusEl.textContent = "Waiting for opponent...";
+          turnEl.textContent = "";
+        } else {
+          const isMyTurn = data.currentTurn === mySymbol;
+          statusEl.textContent = isMyTurn ? "Your turn" : "Opponent's turn";
+          turnEl.textContent = isMyTurn ? "Your turn" : "Opponent's turn";
+          renderBoard(data.moves || {});
+        }
+      });
+
+      // Add self to players
+      await set(ref(playersRef, currentUser.username), {
+        symbol: symbol,
+        piId: currentUser.piId,
+        joinedAt: Date.now()
+      });
+
+      // Clean up on disconnect
+      onDisconnect(ref(playersRef, currentUser.username)).remove();
+
+      // Invite link
+      const link = getPinetLink(roomId);
+      inviteLinkEl.textContent = link;
+      inviteHintEl.textContent = "Tap to copy invite link • Share via Pi Browser";
+      inviteLinkEl.onclick = () => {
+        navigator.clipboard.writeText(link).then(() => toast("Invite link copied"));
+      };
+
+      show(gameScreen);
+    }
+
+    function renderPlayers(players) {
+      const list = Object.entries(players).map(([name, p]) =>
+        `<div style="display:flex;justify-content:space-between;margin:4px 0;">
+          <span>${name}</span>
+          <span class="player-badge player-${p.symbol.toLowerCase()}">${p.symbol}</span>
+        </div>`
+      ).join('');
+      document.getElementById('roomPlayers').innerHTML = list;
+    }
+
+    function renderBoard(moves) {
+      const cells = boardEl.querySelectorAll('.cell');
+      cells.forEach(cell => {
+        const idx = cell.dataset.index;
+        cell.textContent = moves[idx] || '';
+        cell.className = 'cell ' + (moves[idx] ? moves[idx].toLowerCase() : '');
+      });
+    }
+
+    function makeMove(index) {
+      if (!db || !currentRoomId || !mySymbol) return;
+      if (movesRef) {
+        get(child(movesRef, index)).then((snap) => {
+          if (snap.exists()) return;
+          // Check turn via room ref
+          get(roomRef).then((roomSnap) => {
+            const room = roomSnap.val();
+            if (!room || room.winner) return;
+            if (room.currentTurn !== mySymbol) { toast("Not your turn"); return; }
+            if (room.players[currentUser.username].symbol !== mySymbol) return;
+
+            set(ref(movesRef, index), mySymbol);
+          });
+        });
+      }
+    }
+
+    // Listen for moves in real-time
+    function listenForMoves() {
+      if (!movesRef) return;
+      onChildAdded(movesRef, (snap) => {
+        const data = snap.val();
+        const idx = snap.key;
+        const cell = boardEl.querySelector(`[data-index="${idx}"]`);
+        if (cell) {
+          cell.textContent = data;
+          cell.className = 'cell ' + data.toLowerCase();
+        }
+        // Switch turn
+        const next = mySymbol === 'X' ? 'O' : 'X';
+        set(ref(db, 'rooms/' + currentRoomId + '/currentTurn'), next);
+      });
+    }
+
+    // ============ EVENT LISTENERS ============
+    piLoginBtn.addEventListener('click', handlePiLogin);
+
+    createRoomBtn.addEventListener('click', createRoom);
+
+    joinRoomBtn.addEventListener('click', () => {
+      const id = joinRoomInput.value.trim();
+      if (id) joinRoom(id);
     });
-  }
+    joinRoomInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') joinRoom(id); });
 
-  function updateScore() {
-    scoreEl.textContent = `X: ${scores.X} &nbsp;|&nbsp; O: ${scores.O} &nbsp;|&nbsp; Draws: ${scores.Draw}`;
-  }
+    logoutBtn.addEventListener('click', () => {
+      currentUser = null;
+      currentRoomId = null;
+      mySymbol = null;
+      if (roomListener) roomListener();
+      show(authScreen);
+    });
 
-  resetBtn.addEventListener('click', init);
-  newGameBtn.addEventListener('click', () => {
-    scores = { X: 0, O: 0, Draw: 0 };
-    updateScore();
-    init();
-  });
+    leaveRoomBtn.addEventListener('click', () => {
+      if (roomListener) roomListener();
+      currentRoomId = null;
+      mySymbol = null;
+      show(lobbyScreen);
+    });
 
-  // Keyboard support
-  document.addEventListener('keydown', (e) => {
-    if (e.key >= '1' && e.key <= '9') {
-      handleCellClick(parseInt(e.key) - 1);
-    }
-    if (e.key.toLowerCase() === 'r') init();
-    if (e.key === 'Escape') {
-      scores = { X: 0, O: 0, Draw: 0 };
-      updateScore();
-      init();
-    }
-  });
+    rematchBtn.addEventListener('click', () => {
+      if (!db || !currentRoomId) return;
+      set(ref(db, 'rooms/' + currentRoomId + '/moves'), {});
+      set(ref(db, 'rooms/' + currentRoomId + '/winner'), null);
+      set(ref(db, 'rooms/' + currentRoomId + '/currentTurn'), 'X');
+    });
 
-  init();
-</script>
+    boardEl.addEventListener('click', (e) => {
+      const cell = e.target.closest('.cell');
+      if (!cell) return;
+      makeMove(parseInt(cell.dataset.index));
+    });
+
+    // Global join function for HTML onclick
+    window.joinRoom = joinRoom;
+
+    // ============ BOOT ============
+    show(authScreen);
+  </script>
 </body>
 </html>
