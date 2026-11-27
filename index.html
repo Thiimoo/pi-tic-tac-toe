@@ -372,6 +372,7 @@
 
     <div class="game-controls">
       <button class="secondary" id="leaveRoomBtn">Leave Room</button>
+      <button class="outline" id="cancelRoomBtn" style="display:none;">Cancel Room &amp; Refund (1 Test-Pi)</button>
       <button id="rematchBtn">Rematch</button>
     </div>
   </div>
@@ -423,6 +424,7 @@
     let currentRoomId = null;
     let mySymbol = null;           // 'X' or 'O'
     let paymentPending = false;    // true while a room-creation payment is in flight
+    let refundPending = false;     // true while a room-cancellation refund is in flight
     let roomRef = null;
     let roomListener = null;
     let playersRef = null;
@@ -450,6 +452,7 @@
     const logoutBtn = document.getElementById('logoutBtn');
     const leaveRoomBtn = document.getElementById('leaveRoomBtn');
     const rematchBtn = document.getElementById('rematchBtn');
+    const cancelRoomBtn = document.getElementById('cancelRoomBtn');
 
     const lobbyPlayerName = document.getElementById('lobbyPlayerName');
     const piStatusBadge = document.getElementById('piStatusBadge');
@@ -590,6 +593,21 @@
       });
     }
 
+    // Refund the room-creation payment to the creator. Verifies the room has not
+    // already been refunded (idempotency guard) before calling the Pi SDK.
+    async function requestRefund(paymentTxId, amount, memo) {
+      if (!paymentTxId) {
+        throw new Error("No payment transaction on file to refund.");
+      }
+      const Pi = await loadPiSDK();
+      await Pi.init({ appId: PI_APP_ID });
+      return await Pi.refund({
+        paymentId: paymentTxId,
+        amount: String(amount),
+        memo: memo,
+      });
+    }
+
     async function handlePiLogin() {
       if (PI_APP_ID === "YOUR_PI_APP_ID") {
         toast("Pi App ID not configured. Register your app on Pi Developers first.");
@@ -630,6 +648,7 @@
         roomListEl.innerHTML = '';
         const rooms = snapshot.val() || {};
         Object.entries(rooms).forEach(([roomId, room]) => {
+          if (room.status === 'cancelled') return;
           const card = document.createElement('div');
           card.className = 'room-card';
           const playerCount = Object.keys(room.players || {}).length;
@@ -682,6 +701,7 @@
         createdBy: currentUser.username,
         createdAt: Date.now(),
         paymentStatus: 'paid',
+        refundStatus: 'none',      // 'none' | 'pending' | 'refunded' (prevents duplicate refunds)
         paymentTxId: payment.txid || payment.payment_id || null,
         paymentAmount: PI_PAYMENT_AMOUNT,
         players: { [currentUser.username]: { symbol: 'X', piId: currentUser.piId, joinedAt: Date.now() } },
@@ -699,11 +719,67 @@
       await enterRoom(roomId, 'X');
     }
 
+    async function cancelRoom() {
+      if (!db || !currentRoomId) return;
+      if (refundPending) return;
+
+      // Only the creator can cancel, only while waiting and no opponent joined.
+      const roomSnap = await get(child(ref(db), 'rooms/' + currentRoomId));
+      if (!roomSnap.exists()) { toast("Room not found"); return; }
+      const room = roomSnap.val();
+      if (room.createdBy !== currentUser.username) { toast("Only the room creator can cancel."); return; }
+      if (room.status !== 'waiting') { toast("Cannot cancel: game already started."); return; }
+      const playerCount = Object.keys(room.players || {}).length;
+      if (playerCount >= 2) { toast("Cannot cancel: opponent already joined."); return; }
+      if (room.refundStatus === 'refunded') { toast("This room was already refunded."); return; }
+
+      refundPending = true;
+      cancelRoomBtn.disabled = true;
+      cancelRoomBtn.textContent = "Refunding…";
+      paymentStatusEl.textContent = "Requesting refund in Pi Browser…";
+
+      try {
+        const refund = await requestRefund(room.paymentTxId, PI_PAYMENT_AMOUNT, `Refund room ${currentRoomId}`);
+        const refunded = refund && (refund.status === 'completed' || refund.status === 'paid' || refund.status === 'refunded');
+        if (!refunded) {
+          throw new Error("Refund was not completed");
+        }
+
+        await set(ref(db, 'rooms/' + currentRoomId), {
+          ...room,
+          status: 'cancelled',
+          refundStatus: 'refunded',   // idempotency guard — prevents duplicate refunds
+          refundedAt: Date.now(),
+          refundTxId: refund.txid || refund.payment_id || null
+        });
+        paymentStatusEl.textContent = "Refund received.";
+        toast("Room cancelled and 1 Test-Pi refunded.");
+      } catch (err) {
+        refundPending = false;
+        cancelRoomBtn.disabled = false;
+        cancelRoomBtn.textContent = "Cancel Room & Refund (1 Test-Pi)";
+        paymentStatusEl.textContent = "";
+        toast("Refund failed or was cancelled: " + err.message);
+        return;
+      }
+
+      refundPending = false;
+      cancelRoomBtn.disabled = false;
+      cancelRoomBtn.textContent = "Cancel Room & Refund (1 Test-Pi)";
+      paymentStatusEl.textContent = "";
+
+      if (roomListener) roomListener();
+      currentRoomId = null;
+      mySymbol = null;
+      show(lobbyScreen);
+    }
+
     async function joinRoom(roomId) {
       if (!db) return;
       const roomSnap = await get(child(ref(db), 'rooms/' + roomId));
       if (!roomSnap.exists()) { toast("Room not found"); return; }
       const room = roomSnap.val();
+      if (room.status !== 'waiting') { toast("Room is not available."); return; }
       const playerCount = Object.keys(room.players || {}).length;
       if (playerCount >= 2) { toast("Room is full"); return; }
 
@@ -726,11 +802,29 @@
       // Listen for room state changes
       roomListener = onValue(roomRef, (snapshot) => {
         const data = snapshot.val();
-        if (!data) return;
+        if (!data || !currentRoomId) return;
 
         // Update players
         const players = data.players || {};
         renderPlayers(players);
+
+        // Show cancel button only to the creator while waiting with no opponent.
+        const isCreator = data.createdBy === currentUser.username;
+        const waitingWithNoOpponent = data.status === 'waiting' && Object.keys(players).length < 2;
+        if (isCreator && waitingWithNoOpponent) {
+          cancelRoomBtn.style.display = 'inline-block';
+        } else {
+          cancelRoomBtn.style.display = 'none';
+        }
+
+        // Room was cancelled — kick back to lobby.
+        if (data.status === 'cancelled') {
+          if (roomListener) { roomListener(); roomListener = null; }
+          currentRoomId = null;
+          mySymbol = null;
+          show(lobbyScreen);
+          return;
+        }
 
         // Update game status
         if (data.winner) {
@@ -837,6 +931,7 @@
     enableNotifyBtn.addEventListener('click', requestNotificationPermission);
 
     createRoomBtn.addEventListener('click', createRoom);
+    cancelRoomBtn.addEventListener('click', cancelRoom);
 
     joinRoomBtn.addEventListener('click', () => {
       const id = joinRoomInput.value.trim();
