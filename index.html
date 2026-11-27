@@ -10,7 +10,7 @@
   default-src 'self';
   script-src 'self' https://www.gstatic.com https://cdn.minepi.com https://www.firebase.com;
   frame-ancestors 'self' https://*.pinet.com https://*.minepi.com;
-  connect-src 'self' https://socialchain.app https://*.firebaseio.com https://*.minepi.com;
+  connect-src 'self' https://socialchain.app https://*.firebaseio.com https://*.minepi.com https://fcm.googleapis.com;
   style-src 'self' 'unsafe-inline';
   img-src 'self' data:;
 ">
@@ -316,10 +316,16 @@
       <span id="piStatusBadge" class="pi-badge disconnected">
         <span class="pi-icon-mini"></span>Pi: not connected
       </span>
+      <span id="notifyStatusBadge" class="pi-badge disconnected">
+        <span class="pi-icon-mini"></span>Notify: off
+      </span>
     </div>
 
     <div class="section-title">Create Room</div>
     <button id="createRoomBtn">Create Room</button>
+
+    <div class="section-title">Notifications</div>
+    <button id="enableNotifyBtn" style="width:100%;">Enable Turn Notifications</button>
 
     <div class="section-title">Join Room</div>
     <div style="display:flex; gap:8px; margin-bottom:10px;">
@@ -344,6 +350,9 @@
     </div>
 
     <div class="game-status" id="gameStatus">Connecting...</div>
+    <div id="notifyGameBadge" class="pi-badge disconnected" style="margin:0 auto 8px auto; display:none;">
+      <span class="pi-icon-mini"></span>Notifications: off
+    </div>
 
     <div class="board" id="board">
       <button class="cell" data-index="0"></button>
@@ -372,6 +381,7 @@
   <script type="module">
     import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js';
     import { getDatabase, ref, onValue, set, onDisconnect, push, remove, onChildAdded, onChildRemoved, get, child } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js';
+    import { getMessaging, getToken, onMessage } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-messaging.js';
 
     // ============ CONFIGURATION ============
     // TODO: Replace with your Firebase project config from Firebase Console
@@ -385,6 +395,9 @@
       appId: ""
     };
 
+    // TODO: Get VAPID key from Firebase Console → Cloud Messaging → Web configuration
+    const VAPID_KEY = "YOUR_FIREBASE_VAPID_KEY";
+
     // TODO: Replace with your Pi App ID after registering on Pi Developers
     const PI_APP_ID = "YOUR_PI_APP_ID";
     const PI_SDK_URL = "https://cdn.minepi.com/sdk/pi.js";
@@ -392,6 +405,8 @@
     // ============ STATE ============
     let app = null;
     let db = null;
+    let messaging = null;
+    let fcmToken = null;
     let currentUser = null;        // { username, piId }
     let currentRoomId = null;
     let mySymbol = null;           // 'X' or 'O'
@@ -424,6 +439,9 @@
 
     const lobbyPlayerName = document.getElementById('lobbyPlayerName');
     const piStatusBadge = document.getElementById('piStatusBadge');
+    const notifyStatusBadge = document.getElementById('notifyStatusBadge');
+    const enableNotifyBtn = document.getElementById('enableNotifyBtn');
+    const notifyGameBadge = document.getElementById('notifyGameBadge');
 
     // ============ UTILITIES ============
     function toast(msg) {
@@ -458,6 +476,78 @@
       app = initializeApp(firebaseConfig);
       db = getDatabase(app);
       return true;
+    }
+
+    // ============ NOTIFICATIONS (Firebase Cloud Messaging) ============
+    function initMessaging() {
+      if (!app || VAPID_KEY === "YOUR_FIREBASE_VAPID_KEY") return null;
+      messaging = getMessaging(app);
+      return messaging;
+    }
+
+    async function requestNotificationPermission() {
+      if (!messaging) {
+        toast("Firebase Messaging not configured. Add VAPID key and Firebase config.");
+        return;
+      }
+
+      try {
+        const permission = await Notification.requestPermission();
+        if (permission !== 'granted') {
+          toast("Notification permission denied.");
+          return;
+        }
+
+        fcmToken = await getToken(messaging, { vapidKey: VAPID_KEY });
+
+        // Store FCM token with player data so opponent can notify you
+        if (db && currentUser && currentRoomId) {
+          await set(ref(db, 'rooms/' + currentRoomId + '/players/' + currentUser.username + '/fcmToken'), fcmToken);
+        }
+
+        notifyStatusBadge.className = 'pi-badge connected';
+        notifyStatusBadge.innerHTML = '<span class="pi-icon-mini"></span>Notify: on';
+        if (notifyGameBadge) {
+          notifyGameBadge.style.display = 'inline-flex';
+          notifyGameBadge.className = 'pi-badge connected';
+          notifyGameBadge.innerHTML = '<span class="pi-icon-mini"></span>Notify: on';
+        }
+        toast("Turn notifications enabled.");
+      } catch (err) {
+        console.error('Notification setup failed:', err);
+        toast('Notification setup failed: ' + err.message);
+      }
+    }
+
+    function showTurnNotification(roomId, opponentName, pinetLink) {
+      if (!fcmToken || Notification.permission !== 'granted') return;
+
+      const notification = new Notification("Your turn in Pi Tic-Tac-Toe!", {
+        body: `${opponentName} is waiting for your move in room ${roomId}`,
+        icon: 'https://cdn.minepi.com/favicon.ico',
+        badge: 'https://cdn.minepi.com/favicon.ico',
+        tag: `turn-${roomId}`,
+        requireInteraction: true,
+        data: { url: pinetLink }
+      });
+
+      notification.onclick = () => {
+        window.focus();
+        notification.close();
+        if (pinetLink) {
+          window.open(pinetLink, '_blank');
+        }
+      };
+    }
+
+    function listenForIncomingMessages() {
+      if (!messaging) return;
+      onMessage(messaging, (payload) => {
+        const { roomId, opponentName, pinetLink } = payload.data || {};
+        if (roomId === currentRoomId) {
+          showTurnNotification(roomId, opponentName, pinetLink);
+        }
+      });
     }
 
     // ============ PI SIGN-IN ============
@@ -495,6 +585,8 @@
         piStatusBadge.innerHTML = '<span class="pi-icon-mini"></span>Pi: connected';
 
         if (!initFirebase()) return;
+        initMessaging();
+        listenForIncomingMessages();
         show(lobbyScreen);
         loadRooms();
       } catch (err) {
@@ -592,15 +684,24 @@
           statusEl.textContent = isMyTurn ? "Your turn" : "Opponent's turn";
           turnEl.textContent = isMyTurn ? "Your turn" : "Opponent's turn";
           renderBoard(data.moves || {});
+
+          // Show browser notification when it's your turn
+          if (isMyTurn && Notification.permission === 'granted' && fcmToken) {
+            const opponent = Object.entries(data.players || {}).find(([name]) => name !== currentUser.username);
+            const opponentName = opponent ? opponent[0] : "Opponent";
+            showTurnNotification(currentRoomId, opponentName, getPinetLink(currentRoomId));
+          }
         }
       });
 
       // Add self to players
-      await set(ref(playersRef, currentUser.username), {
+      const playerData = {
         symbol: symbol,
         piId: currentUser.piId,
         joinedAt: Date.now()
-      });
+      };
+      if (fcmToken) playerData.fcmToken = fcmToken;
+      await set(ref(playersRef, currentUser.username), playerData);
 
       // Clean up on disconnect
       onDisconnect(ref(playersRef, currentUser.username)).remove();
@@ -673,6 +774,8 @@
     // ============ EVENT LISTENERS ============
     piLoginBtn.addEventListener('click', handlePiLogin);
 
+    enableNotifyBtn.addEventListener('click', requestNotificationPermission);
+
     createRoomBtn.addEventListener('click', createRoom);
 
     joinRoomBtn.addEventListener('click', () => {
@@ -711,6 +814,13 @@
 
     // Global join function for HTML onclick
     window.joinRoom = joinRoom;
+
+    // ============ SERVICE WORKER REGISTRATION ============
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./firebase-messaging-sw.js')
+        .then((reg) => console.log('Service worker registered:', reg.scope))
+        .catch((err) => console.log('Service worker registration failed:', err));
+    }
 
     // ============ BOOT ============
     show(authScreen);
