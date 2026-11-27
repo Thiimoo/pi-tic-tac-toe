@@ -322,7 +322,8 @@
     </div>
 
     <div class="section-title">Create Room</div>
-    <button id="createRoomBtn">Create Room</button>
+    <button id="createRoomBtn">Create Room (1 Test-Pi)</button>
+    <div id="paymentStatus" style="font-size:0.8rem;color:#94a3b8;margin-bottom:8px;min-height:1.2rem;"></div>
 
     <div class="section-title">Notifications</div>
     <button id="enableNotifyBtn" style="width:100%;">Enable Turn Notifications</button>
@@ -402,6 +403,17 @@
     const PI_APP_ID = "YOUR_PI_APP_ID";
     const PI_SDK_URL = "https://cdn.minepi.com/sdk/pi.js";
 
+    // Payment: charge the room creator 1 Test-Pi per room
+    const PI_PAYMENT_AMOUNT = "1";
+    const PI_PAYMENT_MEMO = "Create Tic-Tac-Toe room";
+
+    // SECURITY: Payment verification must happen server-side using PI_NETWORK_API_KEY,
+    // which you hold in the Pi Developers dashboard / server secret manager. Never put
+    // PI_NETWORK_API_KEY or validation_key in client code, and never commit them.
+    // validation_key comes only from verify_app_url_ownership; never log or commit it.
+    // This client only initiates the payment via the Pi SDK. A real deployment should
+    // verify the payment with Pi's API before marking the room as paid.
+
     // ============ STATE ============
     let app = null;
     let db = null;
@@ -410,6 +422,7 @@
     let currentUser = null;        // { username, piId }
     let currentRoomId = null;
     let mySymbol = null;           // 'X' or 'O'
+    let paymentPending = false;    // true while a room-creation payment is in flight
     let roomRef = null;
     let roomListener = null;
     let playersRef = null;
@@ -430,6 +443,7 @@
 
     const piLoginBtn = document.getElementById('piLoginBtn');
     const createRoomBtn = document.getElementById('createRoomBtn');
+    const paymentStatusEl = document.getElementById('paymentStatus');
     const joinRoomBtn = document.getElementById('joinRoomBtn');
     const joinRoomInput = document.getElementById('joinRoomInput');
     const roomListEl = document.getElementById('roomList');
@@ -562,6 +576,20 @@
       });
     }
 
+    // Initiate a Test-Pi payment via the Pi SDK. Opens Pi Browser so the user
+    // authorizes the payment. Returns the payment result object.
+    async function requestPiPayment(amount, memo) {
+      if (PI_APP_ID === "YOUR_PI_APP_ID") {
+        throw new Error("Pi App ID not configured. Register your app on Pi Developers first.");
+      }
+      const Pi = await loadPiSDK();
+      await Pi.init({ appId: PI_APP_ID });
+      return await Pi.payment({
+        amount: String(amount),
+        memo: memo,
+      });
+    }
+
     async function handlePiLogin() {
       if (PI_APP_ID === "YOUR_PI_APP_ID") {
         toast("Pi App ID not configured. Register your app on Pi Developers first.");
@@ -624,10 +652,38 @@
 
     async function createRoom() {
       if (!db) return;
+      if (paymentPending) return;
+
+      // Step 1: Charge the room creator 1 Test-Pi before creating the room.
       const roomId = generateRoomId();
+      paymentPending = true;
+      createRoomBtn.disabled = true;
+      createRoomBtn.textContent = "Processing payment…";
+      paymentStatusEl.textContent = "Awaiting payment authorization in Pi Browser…";
+
+      try {
+        const payment = await requestPiPayment(PI_PAYMENT_AMOUNT, `${PI_PAYMENT_MEMO} (room ${roomId})`);
+        const paid = payment && (payment.status === 'completed' || payment.status === 'paid');
+        if (!paid) {
+          throw new Error("Payment was not completed");
+        }
+        paymentStatusEl.textContent = "Payment received.";
+      } catch (err) {
+        paymentPending = false;
+        createRoomBtn.disabled = false;
+        createRoomBtn.textContent = "Create Room (1 Test-Pi)";
+        paymentStatusEl.textContent = "";
+        toast("Payment failed or was cancelled: " + err.message);
+        return;
+      }
+
+      // Step 2: Create the room only after payment.
       const roomData = {
         createdBy: currentUser.username,
         createdAt: Date.now(),
+        paymentStatus: 'paid',
+        paymentTxId: payment.txid || payment.payment_id || null,
+        paymentAmount: PI_PAYMENT_AMOUNT,
         players: { [currentUser.username]: { symbol: 'X', piId: currentUser.piId, joinedAt: Date.now() } },
         status: 'waiting',
         moves: {},
@@ -636,6 +692,10 @@
       };
 
       await set(ref(db, 'rooms/' + roomId), roomData);
+      paymentPending = false;
+      createRoomBtn.disabled = false;
+      createRoomBtn.textContent = "Create Room (1 Test-Pi)";
+      paymentStatusEl.textContent = "";
       await enterRoom(roomId, 'X');
     }
 
